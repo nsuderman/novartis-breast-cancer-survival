@@ -1,0 +1,48 @@
+# Environment & secrets (NEVER commit .env!)
+.env
+.env.*
+!.env.example
+
+# Competition data & external offline weights/wheels (NEVER commit!)
+data/
+external/
+*.pt
+*.pth
+*.ckpt
+*.whl
+*.onnx
+*.safetensors
+
+# Generated Kaggle kernels & submission outputs
+kernel/
+kernel_*/
+submission*.csv
+confirm_final*.csv
+*.npz
+*.npy
+*.pkl
+*.joblib
+
+# Local archive of legacy exploration prototypes (kept locally only)
+_archive/
+
+# Training logs & framework artifacts
+catboost_info/
+*.log
+mlruns/
+wandb/
+
+# Python & tooling caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+uv.lock
+dist/
+build/
+*.egg-info/
+.DS_Store
