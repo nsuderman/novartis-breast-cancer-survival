@@ -1,5 +1,12 @@
 # Novartis Breast Cancer Progression-Free Survival (PFS)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
+[![Models](https://img.shields.io/badge/Models-Cox--GP%20%7C%20TabM--DeepHit-10b981.svg)](#)
+[![Validation](https://img.shields.io/badge/Validation-500--Perm%20Placebo%20Gate-f59e0b.svg)](docs/VALIDATION_PROTOCOL.md)
+
+![Breast Cancer PFS Survival Banner](assets/banner.jpg)
+
 A clean, production-structured, anti-overfit survival analysis framework for predicting **Breast Cancer Progression-Free Survival (PFS)** beyond a Day-99 clinical landmark across mismatched study domains (`STUDYTYPE=1` interventional clinical trials vs `STUDYTYPE=2` observational registries).
 
 - **Best Public Leaderboard:** **`0.72` — Rank `#826 / 5,264` (top `15.7%`)** via `V24aEnsemble` *(100% clean, positive-only weights, zero LB probing, zero test-row fitting, CPU-only inference)*
