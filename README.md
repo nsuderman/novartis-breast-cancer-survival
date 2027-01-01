@@ -28,35 +28,7 @@ This repository takes the opposite, scientifically rigorous path:
 
 ## System Architecture
 
-```mermaid
-flowchart LR
-    Raw["9 Clinical Tables<br/>(Baseline + VS, ECOG, ECG,<br/>QS1, QS2, PriorMED/RAD/SUR)"]
-
-    subgraph Views["Multi-View Clinical Feature Pipelines"]
-        F1["Clinical Panels<br/>(Wide 9-stat, Per-Day Trio,<br/>Physiology, 2W Landmark)"]
-        F2["Pre-Study Event Kernel<br/>(ev_kernel Multi-Scale<br/>ls=0.45 / 1.0 / 2.2)"]
-        F3["Clean Clinical Trio<br/>(Day 77-99 Continuity,<br/>CMATC L2-Cox, Old Therapy)"]
-    end
-
-    subgraph Models["Orthogonal Survival Paradigms (Positive Weights Only)"]
-        M1["V17 Anchor Backbone<br/>(XGBCox, CatBoost Cox/ByDay,<br/>SurvivalPFN, Probit, Hazard,<br/>FreeTimeNoTher, EarlyRiskKM)"]
-        M2["6-View Newton-Laplace<br/>Cox-GP + ev_kernel"]
-        M3["PyTorch TabM +<br/>TabM-DeepHit LogisticHazard<br/>(Fit-Only ev_kernel KPCA)"]
-        M4["ReducedKernel +<br/>Discrete-Time CB/LGB<br/>Interval Hazards"]
-    end
-
-    subgraph Outputs["Study-Stratified Ensembles (Zero Cross-Study Leakage)"]
-        O1["V24aEnsemble<br/>(V17 + Clean Clinical Trio)<br/>Public LB: 0.72 (#826)"]
-        O2["V24bEnsemble<br/>(V23 Grandmaster + Trio)<br/>Untouched Lock-Box: 0.6680"]
-    end
-
-    Raw --> F1 & F2 & F3
-    F1 --> M1 & M2 & M3 & M4
-    F2 --> M2 & M3
-    M1 --> O1
-    F3 --> O1 & O2
-    M1 & M2 & M3 & M4 --> O2
-```
+![Architecture Diagram](assets/architecture.png)
 
 ---
 
