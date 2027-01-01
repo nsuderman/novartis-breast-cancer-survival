@@ -126,6 +126,8 @@ def _build_run_cell(variant: str, competition: str) -> str:
         ctor = f"V23Ensemble(tabm_device='cpu', {common_init})"
     elif variant == "v24a":
         ctor = f"V24aEnsemble(a_late=0.25, a_old=0.40, w_cm=0.08, cm_l2=30.0, {common_init})"
+    elif variant == "v24a-strong":
+        ctor = f"V24aEnsemble(a_late=0.30, a_old=0.45, w_cm=0.10, cm_l2=30.0, {common_init})"
     elif variant == "v24dh":
         ctor = f"V24dhEnsemble(w_dh=0.15, a_late=0.25, a_old=0.40, w_cm=0.08, cm_l2=30.0, tabm_device='cpu', {common_init})"
     elif variant == "v24b":
@@ -170,11 +172,14 @@ def build_kernel(variant: str, out_dir: Path, settings: Settings) -> Path:
     if variant in ("v23", "v24b", "v24dh"):
         cells.append(_embed_tabm_cell(settings.tabm_offline_dir))
         modules.extend(V23_EXTRA_MODULES)
-    if variant in ("v24a", "v24b", "v24dh"):
+    if variant in ("v24a", "v24a-strong", "v24b", "v24dh"):
         modules.extend(V24_EXTRA_MODULES)
 
     for rel in modules:
-        cells.append(_strip_internal_imports(PKG_ROOT / rel))
+        src = _strip_internal_imports(PKG_ROOT / rel)
+        if rel == "models/clinical_trio_ensembles.py" and variant in ("v24a", "v24a-strong"):
+            src = src.split("\nclass V24bEnsemble", 1)[0] + "\n"
+        cells.append(src)
     cells.append(_build_run_cell(variant, settings.kaggle_competition))
 
     nb = {
@@ -223,7 +228,7 @@ def build_kernel(variant: str, out_dir: Path, settings: Settings) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build CPU-only Kaggle kernel from novartis_pfs.")
-    parser.add_argument("--variant", choices=("v17", "v23", "v24a", "v24dh", "v24b"), default="v24a")
+    parser.add_argument("--variant", choices=("v17", "v23", "v24a", "v24a-strong", "v24dh", "v24b"), default="v24a")
     parser.add_argument("--out-dir", type=Path, default=None)
     args = parser.parse_args()
 
