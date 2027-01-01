@@ -228,6 +228,13 @@ class V23Ensemble(V22Ensemble):
         super().fit(tr, ttabs)
         if self._needs("dh_ev"):
             ids_tr = pd.Index(self.tr_raw[ID])
+            if not hasattr(self, "X6_tr_v22"):
+                self.X6_tr_v22 = _feats6_v19(self.tr_raw, self.ttabs_raw)
+            if not hasattr(self, "DOM_tr_v22"):
+                self.DOM_tr_v22 = _build_reduced_dom_onc_v16(self.tr_raw, self.ttabs_raw)
+                self.DOM_tr_v22.index = ids_tr
+            if not hasattr(self, "EA_tr_v22"):
+                self.EA_tr_v22 = _build_events_v19(self.tr_raw, self.ttabs_raw)
             k11_tr, _ = _ev_kernel_v19(self.EA_tr_v22, ids_tr, self.EA_tr_v22, ids_tr, ls=1.0)
             self.ev_kpca_v23 = _EvKPCAv23(n_comp=16)
             Zev_tr = self.ev_kpca_v23.fit_transform(k11_tr)

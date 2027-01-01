@@ -42,8 +42,9 @@ All metrics are exact Harrell's C-index (higher is better). Every model is CPU-o
 | `V23` Trial *(5-Paradigm)* | `0.6576` | `0.6556` | `0.6404` | `0.6602` (`5/5`) | — | `0.70` |
 | `V23` Registry *(5-Paradigm)* | `0.6635` | — | — | `0.6645` (`5/5`) | — | `0.70` |
 | **`V24a`** *(`V17` + Clean Clinical Trio)* | **`0.6483`** (`+0.0042`) | **`0.6503`** (`+0.0043`) | **`0.6321`** (`+0.0054`, **`4/4`**) | **`0.6499`** (`+0.0046`) | **`z=+3.01, p=0.0000`** | **`0.72` (`#826`, Best)** |
-| **`V24b` Trial** *(`V23_tr` + Clean Trio)* | **`0.6622`** (`+0.0047`) | **`0.6587`** | **`0.6444`** (`+0.0177`, **`4/4`**) | **`0.6655`** (`+0.0201`, `5/5`) | — | *Private-LB Partner* |
-| **`V24b` Reg** *(`V23_reg` + Clean Trio)* | **`0.6678`** (`+0.0043`) | — | — | **`0.6680`** (**`+0.0217`**, **`5/5`**) | **`z=+3.22, p=0.0020`** | *Private-LB Partner* |
+| `V24dh` *(`85% V17 + 15% TabM-DH` + Trio)* | `0.6508` (`+0.0067`) | `0.6513` (`+0.0053`) | `0.6343` (`+0.0076`, `4/4`) | `0.6528` (`+0.0075`, `4/5`) | — | `0.71` |
+| **`V24b` Trial** *(`V23_tr` + Clean Trio)* | **`0.6622`** (`+0.0047`) | **`0.6587`** | **`0.6444`** (`+0.0177`, **`4/4`**) | **`0.6655`** (`+0.0201`, `5/5`) | — | `0.69` *(Private-LB Partner)* |
+| **`V24b` Reg** *(`V23_reg` + Clean Trio)* | **`0.6678`** (`+0.0043`) | — | — | **`0.6680`** (**`+0.0217`**, **`5/5`**) | **`z=+3.22, p=0.0020`** | `0.69` *(Private-LB Partner)* |
 
 ### What Was Tested and Principledly Rejected
 - **Raw Irregular-Time Sequence Nets (`BiGRU-Attention` & `Transformer DeepHit`):** Patients average only `5.9` distinct visit days (`max 12`); deep sequence nets overfitted small-sample noise (`0.619` solo, `-0.0012` on `V23`).
