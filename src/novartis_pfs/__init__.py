@@ -6,6 +6,7 @@ from novartis_pfs.models.clinical_trio_ensembles import (
     V24aEnsemble,
     V24bEnsemble,
     V24dhEnsemble,
+    V25PureIPCWEnsemble,
     V25SplitEnsemble,
 )
 from novartis_pfs.models.deep_survival import V23Ensemble
@@ -19,6 +20,7 @@ __all__ = [
     "V24aEnsemble",
     "V24bEnsemble",
     "V24dhEnsemble",
+    "V25PureIPCWEnsemble",
     "V25SplitEnsemble",
     "harrell_cindex",
     "load_env",

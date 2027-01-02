@@ -204,6 +204,7 @@ def compute_protocol_dropoff(
 def compute_clinical_nonet_flags(
     base_df: pd.DataFrame,
     tabs: Mapping[str, pd.DataFrame],
+    a_w2drop: float = 0.16,
     min_rows: int = 10,
 ) -> np.ndarray:
     """Zero-parameter `SYNTH_E_binary` clinical signal vector (5 placebo-verified Trial-safe flags).
@@ -284,7 +285,7 @@ def compute_clinical_nonet_flags(
         + 0.14 * sig_cm_ratio
         + 0.14 * sig_q4
         + 0.12 * sig_pp
-        + 0.16 * sig_w2drop
+        + float(a_w2drop) * sig_w2drop
     )
 
 
@@ -295,6 +296,7 @@ def apply_clinical_nonet(
     cmatc_raw: np.ndarray | None,
     a_late: float = 0.25,
     a_drop: float = 0.20,
+    a_w2drop: float = 0.16,
     a_old: float = 0.60,
     w_cm: float = 0.10,
     use_synth_e: bool = True,
@@ -304,7 +306,11 @@ def apply_clinical_nonet(
     late_sig = compute_late_visits(base_df, tabs, min_rows=min_rows)
     drop_sig = compute_protocol_dropoff(base_df, tabs, late_sig, min_rows=min_rows)
     old_sig = compute_old_therapy(base_df, tabs, max_prev=0.15, min_rows=min_rows)
-    synth_e = compute_clinical_nonet_flags(base_df, tabs, min_rows=min_rows) if use_synth_e else np.zeros(len(base_df), dtype=float)
+    synth_e = (
+        compute_clinical_nonet_flags(base_df, tabs, a_w2drop=a_w2drop, min_rows=min_rows)
+        if use_synth_e
+        else np.zeros(len(base_df), dtype=float)
+    )
     combined_shift = float(a_late) * late_sig + float(a_drop) * drop_sig + synth_e
     return apply_clinical_trio(
         base_pred,
