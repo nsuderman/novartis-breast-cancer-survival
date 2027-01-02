@@ -48,6 +48,7 @@ V23_EXTRA_MODULES: tuple[str, ...] = (
 
 V24_EXTRA_MODULES: tuple[str, ...] = (
     "features/clinical_trio.py",
+    "models/ipcw_rkhs.py",
     "models/clinical_trio_ensembles.py",
 )
 
@@ -132,6 +133,10 @@ def _build_run_cell(variant: str, competition: str) -> str:
         ctor = f"V24dhEnsemble(w_dh=0.15, a_late=0.25, a_old=0.40, w_cm=0.08, cm_l2=30.0, tabm_device='cpu', {common_init})"
     elif variant == "v24b":
         ctor = f"V24bEnsemble(a_late=0.25, a_old=0.40, w_cm=0.08, cm_l2=30.0, tabm_device='cpu', {common_init})"
+    elif variant == "v25-split":
+        ctor = f"V25SplitEnsemble(w_ipcw_trial=0.0, reg_v17_w=0.20, use_synth_e=True, tabm_device='cpu', {common_init})"
+    elif variant == "v25-ipcw-split":
+        ctor = f"V25SplitEnsemble(w_ipcw_trial=0.30, reg_v17_w=0.20, use_synth_e=True, tabm_device='cpu', {common_init})"
     else:
         raise ValueError(f"Unsupported variant: {variant}")
 
@@ -169,13 +174,15 @@ def build_kernel(variant: str, out_dir: Path, settings: Settings) -> Path:
     modules: list[str] = list(COMMON_MODULES)
     cells: list[str] = [SETUP_CELL]
 
-    if variant in ("v23", "v24b", "v24dh"):
+    if variant in ("v23", "v24b", "v24dh", "v25-split", "v25-ipcw-split"):
         cells.append(_embed_tabm_cell(settings.tabm_offline_dir))
         modules.extend(V23_EXTRA_MODULES)
-    if variant in ("v24a", "v24a-strong", "v24b", "v24dh"):
+    if variant in ("v24a", "v24a-strong", "v24b", "v24dh", "v25-split", "v25-ipcw-split"):
         modules.extend(V24_EXTRA_MODULES)
 
     for rel in modules:
+        if rel == "models/ipcw_rkhs.py" and variant in ("v24a", "v24a-strong"):
+            continue
         src = _strip_internal_imports(PKG_ROOT / rel)
         if rel == "models/clinical_trio_ensembles.py" and variant in ("v24a", "v24a-strong"):
             src = src.split("\nclass V24bEnsemble", 1)[0] + "\n"
@@ -228,7 +235,11 @@ def build_kernel(variant: str, out_dir: Path, settings: Settings) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build CPU-only Kaggle kernel from novartis_pfs.")
-    parser.add_argument("--variant", choices=("v17", "v23", "v24a", "v24a-strong", "v24dh", "v24b"), default="v24a")
+    parser.add_argument(
+        "--variant",
+        choices=("v17", "v23", "v24a", "v24a-strong", "v24dh", "v24b", "v25-split", "v25-ipcw-split"),
+        default="v25-split",
+    )
     parser.add_argument("--out-dir", type=Path, default=None)
     args = parser.parse_args()
 

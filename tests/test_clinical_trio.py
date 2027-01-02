@@ -4,9 +4,12 @@ import pandas as pd
 
 from novartis_pfs.features.clinical_trio import (
     CMATCCoxBlock,
+    apply_clinical_nonet,
     apply_clinical_trio,
+    compute_clinical_nonet_flags,
     compute_late_visits,
     compute_old_therapy,
+    compute_protocol_dropoff,
 )
 
 
@@ -89,3 +92,40 @@ def test_apply_clinical_trio_small_cohort_noop():
     )
     assert np.isfinite(out).all()
     assert np.allclose(out, np.linspace(1 / 6, 1.0, 6))
+
+
+def test_protocol_dropoff_and_nonet_flags():
+    base, tabs = _synthetic_cohort(30)
+    # Add CMATC escalation + QS2 spike + narrow pulse pressure + W2->W3 dropout
+    base["CMATC_1"] = 0.0
+    base.loc[0, "CMATC_1"] = 3.0
+    base["CMCOUNT"] = base[[c for c in base.columns if c.startswith("CMATC_")]].sum(axis=1)
+    tabs["QS2"] = pd.DataFrame([
+        {"USUBJID": "P001", "QSDAY": 1, "SCORE4": 10.0},
+        {"USUBJID": "P001", "QSDAY": 60, "SCORE4": 25.0},
+    ])
+    tabs["VS"] = pd.concat([
+        tabs["VS"],
+        pd.DataFrame([
+            {"USUBJID": "P002", "VSTESTDAY": 45, "SYSBP": 105.0, "DIABP": 75.0},
+            {"USUBJID": "P020", "VSTESTDAY": 50, "SYSBP": 120.0, "DIABP": 70.0},
+        ]),
+    ], ignore_index=True)
+    tabs["ECOG"] = pd.concat([
+        tabs["ECOG"],
+        pd.DataFrame([{"USUBJID": "P020", "ECOGDAY": 50}]),
+    ], ignore_index=True)
+
+    late = compute_late_visits(base, tabs)
+    drop = compute_protocol_dropoff(base, tabs, late)
+    flags = compute_clinical_nonet_flags(base, tabs)
+
+    assert drop.shape == (30,) and np.isfinite(drop).all()
+    assert flags[0] >= 0.18  # max_cmatc >= 3
+    assert flags[1] >= 0.14  # SCORE4 spike >= 10
+    assert flags[2] >= 0.12  # pulse pressure 105 - 75 = 30 < 40
+    assert flags[20] >= 0.16  # W2 active -> W3 VS+ECOG dropout
+
+    fused = apply_clinical_nonet(np.linspace(0.1, 0.9, 30), base, tabs, np.zeros(30))
+    assert fused.shape == (30,) and np.isfinite(fused).all()
+

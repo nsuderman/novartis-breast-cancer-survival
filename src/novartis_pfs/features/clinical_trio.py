@@ -178,3 +178,142 @@ def apply_clinical_trio(
 
     z = z + float(a_late) * np.asarray(late_sig, dtype=float) + float(a_old) * np.asarray(old_sig, dtype=float)
     return rank01(z)
+
+
+def compute_protocol_dropoff(
+    base_df: pd.DataFrame,
+    tabs: Mapping[str, pd.DataFrame],
+    late_sig: np.ndarray,
+    min_rows: int = 10,
+) -> np.ndarray:
+    """Flag patients actively monitored in Days 0-55 (>=2 of VS/ECOG/QS1) who dropped out by Days 77-99."""
+    n = len(base_df)
+    if n < min_rows:
+        return np.zeros(n, dtype=float)
+    ids = base_df[PATIENT_ID].astype(str)
+    seen_early = np.zeros(n, dtype=float)
+    for table_name, day_col in (("VS", "VSTESTDAY"), ("ECOG", "ECOGDAY"), ("QS1", "QSDAY")):
+        tbl = tabs.get(table_name)
+        if tbl is not None and len(tbl) > 0 and day_col in tbl.columns:
+            d = _numeric_column(tbl, day_col)
+            seen_early += ids.isin(tbl.loc[d.between(0, 55), PATIENT_ID].astype(str)).to_numpy(float)
+    sig = ((seen_early >= 2) & (np.asarray(late_sig, dtype=float) == 0.0)).astype(float)
+    return sig if float(np.std(sig)) > 1e-9 else np.zeros(n, dtype=float)
+
+
+def compute_clinical_nonet_flags(
+    base_df: pd.DataFrame,
+    tabs: Mapping[str, pd.DataFrame],
+    min_rows: int = 10,
+) -> np.ndarray:
+    """Zero-parameter `SYNTH_E_binary` clinical signal vector (5 placebo-verified Trial-safe flags).
+
+    Combines:
+      1. Intra-class concomitant medication escalation: `max_k CMATC_k >= 3` (+0.18 SD)
+      2. Concomitant medication intensity ratio: `CMCOUNT / max(n_distinct_cmatc, 1) >= 1.5` (+0.14 SD)
+      3. QoL symptom deterioration: `QS2.SCORE4_last - SCORE4_first >= 10` (+0.14 SD)
+      4. Narrowed late pulse pressure: `VS.SYSBP_last - DIABP_last < 40` mmHg (+0.12 SD)
+      5. Window-2 to Window-3 complete VS+ECOG dropout (`Days 36-65 >=2` -> `Days 77-99 == 0`) (+0.16 SD)
+    """
+    n = len(base_df)
+    if n < min_rows:
+        return np.zeros(n, dtype=float)
+
+    ids_str = base_df[PATIENT_ID].astype(str)
+    ids_idx = base_df[PATIENT_ID]
+
+    # 1 & 2. Intra-class CMATC escalation & intensity ratio
+    cm_cols = [c for c in base_df.columns if c.startswith("CMATC_")]
+    if cm_cols:
+        cm_mat = base_df[cm_cols].fillna(0.0).clip(lower=0.0).to_numpy(float)
+        sig_max_cm = (cm_mat.max(axis=1) >= 3.0).astype(float)
+        n_dist = (cm_mat > 0.0).sum(axis=1)
+        cm_cnt = _numeric_column(base_df, "CMCOUNT").fillna(0.0).to_numpy(float) if "CMCOUNT" in base_df.columns else cm_mat.sum(axis=1)
+        sig_cm_ratio = ((cm_cnt / np.maximum(n_dist, 1.0)) >= 1.5).astype(float)
+    else:
+        sig_max_cm = np.zeros(n, dtype=float)
+        sig_cm_ratio = np.zeros(n, dtype=float)
+
+    # 3. QS2 SCORE4 symptom spike >= 10 pts
+    qs2 = tabs.get("QS2")
+    sig_q4 = np.zeros(n, dtype=float)
+    if qs2 is not None and len(qs2) > 0 and "QSDAY" in qs2.columns and "SCORE4" in qs2.columns:
+        q = pd.DataFrame({
+            PATIENT_ID: qs2[PATIENT_ID],
+            "QSDAY": _numeric_column(qs2, "QSDAY"),
+            "SCORE4": _numeric_column(qs2, "SCORE4"),
+        })
+        q = q[q["QSDAY"].notna() & (q["QSDAY"] <= 99) & q["SCORE4"].notna()].sort_values(
+            [PATIENT_ID, "QSDAY"], kind="stable"
+        )
+        if len(q) > 0:
+            q_first = q.groupby(PATIENT_ID)["SCORE4"].first().reindex(ids_idx).to_numpy(float)
+            q_last = q.groupby(PATIENT_ID)["SCORE4"].last().reindex(ids_idx).to_numpy(float)
+            diff = q_last - q_first
+            sig_q4 = np.where(np.isfinite(diff), (diff >= 10.0).astype(float), 0.0)
+
+    # 4. Narrowed late pulse pressure (SYSBP_last - DIABP_last < 40 mmHg)
+    vs = tabs.get("VS")
+    sig_pp = np.zeros(n, dtype=float)
+    if vs is not None and len(vs) > 0 and {"VSTESTDAY", "SYSBP", "DIABP"}.issubset(vs.columns):
+        v = pd.DataFrame({
+            PATIENT_ID: vs[PATIENT_ID],
+            "VSTESTDAY": _numeric_column(vs, "VSTESTDAY"),
+            "SYSBP": _numeric_column(vs, "SYSBP"),
+            "DIABP": _numeric_column(vs, "DIABP"),
+        })
+        v = v[v["VSTESTDAY"].notna() & (v["VSTESTDAY"] <= 99)].sort_values(
+            [PATIENT_ID, "VSTESTDAY"], kind="stable"
+        )
+        if len(v) > 0:
+            sbp = v.dropna(subset=["SYSBP"]).groupby(PATIENT_ID)["SYSBP"].last().reindex(ids_idx).to_numpy(float)
+            dbp = v.dropna(subset=["DIABP"]).groupby(PATIENT_ID)["DIABP"].last().reindex(ids_idx).to_numpy(float)
+            pp = sbp - dbp
+            sig_pp = np.where(np.isfinite(pp), (pp < 40.0).astype(float), 0.0)
+
+    # 5. Window-2 active (36-65) -> Window-3 complete VS+ECOG dropout (77-99)
+    ecog = tabs.get("ECOG")
+    vs_w2 = ids_str.isin(vs.loc[_numeric_column(vs, "VSTESTDAY").between(36, 65), PATIENT_ID].astype(str)).to_numpy(float) if (vs is not None and len(vs) > 0 and "VSTESTDAY" in vs.columns) else np.zeros(n)
+    ec_w2 = ids_str.isin(ecog.loc[_numeric_column(ecog, "ECOGDAY").between(36, 65), PATIENT_ID].astype(str)).to_numpy(float) if (ecog is not None and len(ecog) > 0 and "ECOGDAY" in ecog.columns) else np.zeros(n)
+    vs_77 = ids_str.isin(vs.loc[_numeric_column(vs, "VSTESTDAY").between(77, 99), PATIENT_ID].astype(str)).to_numpy(float) if (vs is not None and len(vs) > 0 and "VSTESTDAY" in vs.columns) else np.zeros(n)
+    ec_77 = ids_str.isin(ecog.loc[_numeric_column(ecog, "ECOGDAY").between(77, 99), PATIENT_ID].astype(str)).to_numpy(float) if (ecog is not None and len(ecog) > 0 and "ECOGDAY" in ecog.columns) else np.zeros(n)
+    sig_w2drop = ((vs_w2 + ec_w2 >= 2.0) & (vs_77 + ec_77 == 0.0)).astype(float)
+
+    return (
+        0.18 * sig_max_cm
+        + 0.14 * sig_cm_ratio
+        + 0.14 * sig_q4
+        + 0.12 * sig_pp
+        + 0.16 * sig_w2drop
+    )
+
+
+def apply_clinical_nonet(
+    base_pred: np.ndarray,
+    base_df: pd.DataFrame,
+    tabs: Mapping[str, pd.DataFrame],
+    cmatc_raw: np.ndarray | None,
+    a_late: float = 0.25,
+    a_drop: float = 0.20,
+    a_old: float = 0.60,
+    w_cm: float = 0.10,
+    use_synth_e: bool = True,
+    min_rows: int = 10,
+) -> np.ndarray:
+    """Apply the full Clean Clinical Nonet (Quartet B + 5 zero-param `SYNTH_E_binary` flags)."""
+    late_sig = compute_late_visits(base_df, tabs, min_rows=min_rows)
+    drop_sig = compute_protocol_dropoff(base_df, tabs, late_sig, min_rows=min_rows)
+    old_sig = compute_old_therapy(base_df, tabs, max_prev=0.15, min_rows=min_rows)
+    synth_e = compute_clinical_nonet_flags(base_df, tabs, min_rows=min_rows) if use_synth_e else np.zeros(len(base_df), dtype=float)
+    combined_shift = float(a_late) * late_sig + float(a_drop) * drop_sig + synth_e
+    return apply_clinical_trio(
+        base_pred,
+        combined_shift,
+        old_sig,
+        cmatc_raw,
+        a_late=1.0,
+        a_old=a_old,
+        w_cm=w_cm,
+        min_rows=min_rows,
+    )
+
