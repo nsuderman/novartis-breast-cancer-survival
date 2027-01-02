@@ -9,8 +9,9 @@
 
 A clean, production-structured, anti-overfit survival analysis framework for predicting **Breast Cancer Progression-Free Survival (PFS)** beyond a Day-99 clinical landmark across mismatched study domains (`STUDYTYPE=1` interventional clinical trials vs `STUDYTYPE=2` observational registries).
 
-- **Best Public Leaderboard:** **`0.72` — Rank `#826 / 5,264` (top `15.7%`)** via `V24aEnsemble` *(100% clean, positive-only weights, zero LB probing, zero test-row fitting, CPU-only inference)*
-- **Highest Honest Cross-Validation:** **`0.6678` 10-Fold CV / `0.6680` Permanent Untouched Lock-Box 5-Fold CV (`+0.0217` over anchor across `5/5` folds)** via `V24bEnsemble`
+- **Best Public Leaderboard:** **`0.72` — Rank `#839 / 5,296` (top `15.8%`)** via `V24aEnsemble` (`v24a-strong`) *(100% clean, positive-only weights, zero LB probing, zero test-row fitting, CPU-only inference)*
+- **Next Verified Upgrade Ready for Submission:** **`V26ClinicalEnsemble` (`v26a` / `v26b`)** — `100% V17` backbone + **Alias-Safe Clean Clinical Nonet** (immune to the 57 hidden trial-only `CMATC_*` alias columns) + **8% Zero-Training Published Ribociclib Priors** (`p = 0.0040` incremental Placebo Gate, **`+0.0071` across `10/10` Dev folds**, **`+0.0088` across `4/4` Shift4**, **`0.6570 / 0.6579` Lock-Box**, **`93.2%` Public LB bootstrap win rate**)
+- **Highest Honest Cross-Validation:** **`0.6699` Registry Dev CV / `0.6716` Registry & `0.6592` Trial Permanent Untouched Lock-Box 5-Fold CV** via `V25SplitEnsemble` (`v25-ipcw-split`, Private-LB Grandmaster partner)
 - **Statistical Rigor:** Every new signal passed a **500-Permutation Joint Placebo Gate (`p = 0.0000`, `z = +3.01`)**, a **Shared-Error Pair Forensic Audit** (120,280 pairs where baseline models fail together), **4 Harsh Domain-Shift Cohorts**, and a **Permanent Untouched Lock-Box Holdout (fresh seed `99991`)**.
 
 ---
@@ -48,6 +49,8 @@ All metrics are exact Harrell's C-index (higher is better). Every model is CPU-o
 | **`V25-pure-ipcw`** *(`80% V17 + 20% IPCW-RKHS` + Cal. Nonet, `0 ev`)* | `0.6561` (`+0.0078`) | **`0.6573`** *(LB D)* | `0.6415` (`+0.0085`, `4/4`) | `0.6572` *(Tr)* / `0.6568` *(Reg)* | **`z=+3.70, p=0.0000`** | `0.71` |
 | **`V25-split`** *(Trial=`V17`+Nonet, Reg=`20/80 V25b-4P` exp)* | **`0.6699`** *(Reg)* | `0.6555` *(Tr)* | **`0.6531`** *(Reg)* / `0.6414` *(Tr)* | **`0.6716`** *(Reg)* / `0.6547` *(Tr)* | **`z=+3.54, p=0.0000`** | `0.70` |
 | **`V25-ipcw-split`** *(Trial=`70/30 IPCW-RKHS`, Reg=`20/80 4P`)* | **`0.6699`** *(Reg)* | **`0.6592`** *(Tr)* | **`0.6531`** *(Reg)* / `0.6448` *(Tr)* | **`0.6716`** *(Reg)* / **`0.6592`** *(Tr)* | **`p=0.0000`** | `0.70` *(Private-LB Partner)* |
+| **`V26b`** *(`100% V17` + Cal. Alias-Safe Nonet + `8%` LitPrior)* | `0.6548` (`+0.0064`, `10/10`) | `0.6540` *(LB D)* | `0.6393` (`+0.0064`, `4/4`) | `0.6557` *(Tr)* / `0.6563` *(Reg)* | **`z=+2.33, p=0.0040`** | *Ready (91.2% beat)* |
+| **`V26a`** *(`100% V17` + Full Alias-Safe Nonet + `8%` LitPrior)* | **`0.6555`** (`+0.0071`, `10/10`) | **`0.6549`** *(LB D)* | **`0.6417`** (`+0.0088`, `4/4`) | **`0.6570`** *(Tr)* / **`0.6579`** *(Reg)* | **`z=+2.33, p=0.0040`** | *Ready (93.2% beat)* |
 
 ### What Was Tested and Principledly Rejected
 - **Raw Irregular-Time Sequence Nets (`BiGRU-Attention` & `Transformer DeepHit`):** Patients average only `5.9` distinct visit days (`max 12`); deep sequence nets overfitted small-sample noise (`0.619` solo, `-0.0012` on `V23`).
@@ -71,7 +74,7 @@ All metrics are exact Harrell's C-index (higher is better). Every model is CPU-o
 │   ├── features/
 │   │   ├── clinical_panels.py             # Wide 9-stat, per-day trio, physiology & landmark panels
 │   │   ├── landmark_views.py              # Schedule-invariant 2-window landmark & domain-pair views
-│   │   └── clinical_trio.py               # Placebo-verified Clean Clinical Trio (late_visits, CMATC, old_therapy)
+│   │   └── clinical_trio.py               # Placebo-verified Clean Clinical Trio/Nonet + Zero-Training Ribociclib Priors
 │   ├── models/
 │   │   ├── primitives.py                  # Linear Cox, Pairwise Rank, ByDayModel, probit scalers
 │   │   ├── recency_and_hazard.py          # Recency table & 25-fold RepeatedBaggedHazard
@@ -83,7 +86,8 @@ All metrics are exact Harrell's C-index (higher is better). Every model is CPU-o
 │   │   ├── coxgp_kernel.py                # Newton-Laplace Cox-GP + Pre-study Event-Sequence Kernel
 │   │   ├── multiparadigm_v22.py           # 5-View Cox-GP + PyTorch TabM + RK + Discrete-Time CB/LGB
 │   │   ├── deep_survival.py               # V23Ensemble (+ TabM-DeepHit LogisticHazard + fit-only ev_kernel KPCA)
-│   │   └── clinical_trio_ensembles.py     # V24aEnsemble (LB Best) & V24bEnsemble (0.6680 Lock-Box)
+│   │   ├── ipcw_rkhs.py                   # Trial-safe 0-ev_kernel Multi-Horizon IPCW-Brier RKHS
+│   │   └── clinical_trio_ensembles.py     # V24a/V24b, V25Split/PureIPCW, and V26ClinicalEnsemble
 │   └── validation/
 │       └── harness.py                     # 10-Fold CV, Lock-Box, Shift4, Placebo Gate, Shared-Error Audit
 ├── scripts/
@@ -123,11 +127,14 @@ PYTHONPATH=src python3 scripts/evaluate.py --mode smoke
 
 ### 4. Build CPU-Only Kaggle Submission Notebook
 ```bash
-# Build V24a (0.72 Public LB Best, ~11 min Kaggle CPU, 0 GPU hours)
-python3 scripts/build_kaggle_kernel.py --variant v24a
+# Build V26a (100% V17 + Alias-Safe Nonet + 8% Published Ribociclib Priors, ~10.5 min CPU, 0 GPU hours)
+uv run python scripts/build_kaggle_kernel.py --variant v26a
 
-# Build V24b (0.6680 Untouched Lock-Box Grandmaster Partner)
-python3 scripts/build_kaggle_kernel.py --variant v24b
+# Build V26b (Calibrated Alias-Safe Nonet + 8% Published Ribociclib Priors)
+uv run python scripts/build_kaggle_kernel.py --variant v26b
+
+# Build V25-ipcw-split (0.6716 Reg / 0.6592 Trial Untouched Lock-Box Private-LB Partner)
+uv run python scripts/build_kaggle_kernel.py --variant v25-ipcw-split
 ```
 
 ### 5. Sync Changes Safely to GitHub

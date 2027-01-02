@@ -4,12 +4,14 @@ import pandas as pd
 
 from novartis_pfs.features.clinical_trio import (
     CMATCCoxBlock,
+    PUBLISHED_RIBOCICLIB_LOG_HR,
     apply_clinical_nonet,
     apply_clinical_trio,
     compute_clinical_nonet_flags,
     compute_late_visits,
     compute_old_therapy,
     compute_protocol_dropoff,
+    compute_published_ribociclib_prior,
 )
 
 
@@ -128,4 +130,74 @@ def test_protocol_dropoff_and_nonet_flags():
 
     fused = apply_clinical_nonet(np.linspace(0.1, 0.9, 30), base, tabs, np.zeros(30))
     assert fused.shape == (30,) and np.isfinite(fused).all()
+
+
+def test_nonet_flags_alias_column_immunity():
+    """Hidden trial-only CMATC_* alias columns and CMCOUNT drift must have zero effect."""
+    base, tabs = _synthetic_cohort(30)
+    active_cols = [f"CMATC_{k}" for k in range(1, 10)]
+    base["CMCOUNT"] = base[active_cols].sum(axis=1)
+
+    baseline = compute_clinical_nonet_flags(base, tabs, active_cm_cols=active_cols)
+
+    # Inject 57 unseen trial-only alias columns + inflated CMCOUNT
+    drifted = base.copy()
+    for j in range(57):
+        drifted[f"CMATC_TRIAL_ALIAS_{j}"] = 5.0
+    drifted["CMCOUNT"] = drifted["CMCOUNT"] + 285.0
+
+    with_aliases = compute_clinical_nonet_flags(drifted, tabs, active_cm_cols=active_cols)
+    assert np.array_equal(baseline, with_aliases)
+
+
+def test_published_ribociclib_prior_clinical_factors_and_edges():
+    """Verify zero-training Ribociclib log-HR scoring, THERAPY5 activation, and empty-table safety."""
+    base = pd.DataFrame(
+        [
+            # Reference low-risk patient (stage IV de novo, grade 2, age>65, post-meno, BMI=25)
+            {"USUBJID": "A", "STAGEINIT": 8, "STAGEINITDAY": -100, "HISTGRAD": 2, "AGEGROUP": 5, "MENOSTAT": 2, "THERAPY5": 0},
+            # Pretreated advanced + goserelin THERAPY5=1 + grade 3 + recurrent TFI<=12m + ECOG=1 + BMI=30
+            {"USUBJID": "B", "STAGEINIT": 3, "STAGEINITDAY": -2000, "HISTGRAD": 3, "AGEGROUP": 2, "MENOSTAT": 2, "THERAPY5": 1},
+        ]
+    )
+    tabs = {
+        "PriorMED": pd.DataFrame(
+            [
+                {"USUBJID": "B", "PTMEDSET": 1, "PTMEDENDDAY": -120},  # adjuvant ended <=12m
+                {"USUBJID": "B", "PTMEDSET": 3, "PTMEDENDDAY": -10},   # pretreated advanced
+            ]
+        ),
+        "ECOG": pd.DataFrame(
+            [
+                {"USUBJID": "A", "ECOGDAY": 0, "ECOG": 0},
+                {"USUBJID": "B", "ECOGDAY": -2, "ECOG": 1},
+                {"USUBJID": "A", "ECOGDAY": 150, "ECOG": 3},  # > Day 99 must be ignored!
+            ]
+        ),
+        "VS": pd.DataFrame(
+            [
+                {"USUBJID": "A", "VSTESTDAY": 1, "WEIGHT": 64.0, "HEIGHT": 160.0},  # BMI = 25.0
+                {"USUBJID": "B", "VSTESTDAY": 1, "WEIGHT": 76.8, "HEIGHT": 160.0},  # BMI = 30.0 (+5)
+            ]
+        ),
+    }
+    s = compute_published_ribociclib_prior(base, tabs)
+    w = PUBLISHED_RIBOCICLIB_LOG_HR
+    expected_a = w["age_over_65"] * 1.0
+    expected_b = (
+        w["tfi_le_12m"]
+        + w["grade_3_4"]
+        + w["pretreated_advanced"]
+        + w["dfi_ge_5y"]
+        + w["ecog_ge_1"]
+        + w["premenopausal"]
+        + w["bmi_minus_25"] * 5.0
+    )
+    assert np.isclose(s[0], expected_a, atol=1e-9)
+    assert np.isclose(s[1], expected_b, atol=1e-9)
+
+    # Completely empty subtables & missing THERAPY5 column must remain finite
+    minimal = pd.DataFrame({"USUBJID": ["X", "Y"]})
+    empty_s = compute_published_ribociclib_prior(minimal, {})
+    assert empty_s.shape == (2,) and np.isfinite(empty_s).all()
 

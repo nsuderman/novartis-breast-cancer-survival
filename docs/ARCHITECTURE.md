@@ -48,9 +48,10 @@ Integrates five structurally distinct survival paradigms:
 4. **ReducedKernel + CatBoost AFT (`domain_blocks.py`):** Centered RBF/Laplacian kernel rankers + CatBoost survival AFT.
 5. **Discrete-Time Interval Hazards (`multiparadigm_v22.py`):** CatBoost + LightGBM person-period discrete-time hazard models.
 
-### `V24aEnsemble` & `V24bEnsemble` (`clinical_trio_ensembles.py`)
-- **`V24aEnsemble`:** Layers the Clean Clinical Trio directly onto `V17Ensemble` (`a_late = 0.25`, `a_old = 0.40`, `w_cm = 0.08`) with zero observational Registry kernel dilution on Trial. Achieved our **new personal best Public LB (`0.72`, Rank `#826 / 5,264`)**.
-- **`V24bEnsemble`:** Layers the Clean Clinical Trio onto `V23Ensemble`, reaching **`0.6680` on the Permanent Untouched Lock-Box 5-Fold CV (`+0.0217` over `V17`, `5/5` folds)** as our complementary Private-LB Grandmaster partner.
+### `V24aEnsemble`, `V25SplitEnsemble`, and `V26ClinicalEnsemble` (`clinical_trio_ensembles.py`)
+- **`V24aEnsemble` (`v24a-strong`):** Layers the Clean Clinical Trio directly onto `V17Ensemble` (`a_late = 0.30`, `a_old = 0.45`, `w_cm = 0.10`) with zero observational Registry kernel dilution on Trial. Achieved our **current best Public LB (`0.72`, Rank `#839 / 5,296`)**.
+- **`V25SplitEnsemble` (`v25-ipcw-split`):** Domain-split Private-LB Grandmaster partner pairing `70% V17 + 30% SafeIPCWKernelBlock` (`0-ev_kernel`) on Trial with `20/80` exponential-hazard (`-log(1 - r)`) `V25b-4P` on Registry (`0.6716` Registry / `0.6592` Trial Untouched Lock-Box CV).
+- **`V26ClinicalEnsemble` (`v26a` & `v26b`):** Preserves `100% V17Ensemble` intact (zero extra observational models), upgrades the Clean Clinical Nonet to be **100% alias-safe** (restricting `max_cmatc` and `cm_ratio` strictly to training-active `CMATC_*` columns without `CMCOUNT`, immune to the 57 hidden trial-only alias columns), and blends `8%` of **Zero-Training Published Ribociclib Clinical Trial Priors** (`compute_published_ribociclib_prior`: 8 published oncology log hazard ratios including `PTMEDSET == 3` advanced pretreatment and `THERAPY5 == 1` goserelin). Passed a 500-permutation incremental Placebo Gate (`z = +2.33, p = 0.0040`), `10/10` Dev folds (`+0.0071`), `4/4` Shift4 (`+0.0088`), Lock-Box `0.6570 / 0.6579`, and `93.2%` Public LB bootstrap win rate (`62.1%` P(cross ~0.73), `0.4%` downside risk).
 
 ---
 

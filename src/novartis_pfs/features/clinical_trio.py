@@ -18,13 +18,26 @@ untouched 5-fold Lock-Box split (seed 99991):
 """
 from __future__ import annotations
 
-from typing import Mapping
+from typing import Mapping, Sequence
 import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
 from novartis_pfs.data import PATIENT_ID
 from novartis_pfs.models.primitives import fit_line_cox, probit_scores, rank01
+
+# Zero-training published log hazard ratios from HR+/HER2- ribociclib/CDK4/6i trials
+# (RIBANNA, RIBECCA, and multicentre CDK4/6i cohorts; zero weights fit on train.csv).
+PUBLISHED_RIBOCICLIB_LOG_HR: dict[str, float] = {
+    "tfi_le_12m": 0.8066,           # Treatment-free interval <= 12 mo vs > 12 mo (RIBANNA 1L)
+    "grade_3_4": 0.3680,            # Histologic grade 3-4 vs 1-2 (RIBANNA 1L)
+    "age_over_65": -0.4429,         # Age > 65 y vs <= 65 y (RIBANNA 1L)
+    "pretreated_advanced": 0.8065,  # Prior advanced-line therapy, adjusted HR 2.24 (31% Trial vs 2.4% Reg)
+    "dfi_ge_5y": -0.4308,           # Disease-free interval >= 5 y, adjusted HR 0.65
+    "ecog_ge_1": 0.1739,            # ECOG >= 1 nearest Day 0 (half weight)
+    "premenopausal": 0.1393,        # Premenopausal or goserelin THERAPY5=1 (RIBECCA B1, half weight)
+    "bmi_minus_25": -0.0293,        # Per-unit BMI delta from 25, clipped [-10, 10] (half weight)
+}
 
 
 def _numeric_column(df: pd.DataFrame | None, col: str) -> pd.Series:
@@ -205,16 +218,22 @@ def compute_clinical_nonet_flags(
     base_df: pd.DataFrame,
     tabs: Mapping[str, pd.DataFrame],
     a_w2drop: float = 0.16,
+    active_cm_cols: Sequence[str] | None = None,
     min_rows: int = 10,
 ) -> np.ndarray:
     """Zero-parameter `SYNTH_E_binary` clinical signal vector (5 placebo-verified Trial-safe flags).
 
     Combines:
       1. Intra-class concomitant medication escalation: `max_k CMATC_k >= 3` (+0.18 SD)
-      2. Concomitant medication intensity ratio: `CMCOUNT / max(n_distinct_cmatc, 1) >= 1.5` (+0.14 SD)
+      2. Concomitant medication intensity ratio: `cm_sum / max(n_distinct_cmatc, 1) >= 1.5` (+0.14 SD)
       3. QoL symptom deterioration: `QS2.SCORE4_last - SCORE4_first >= 10` (+0.14 SD)
       4. Narrowed late pulse pressure: `VS.SYSBP_last - DIABP_last < 40` mmHg (+0.12 SD)
-      5. Window-2 to Window-3 complete VS+ECOG dropout (`Days 36-65 >=2` -> `Days 77-99 == 0`) (+0.16 SD)
+      5. Window-2 to Window-3 complete VS+ECOG dropout (`Days 36-65 >=2` -> `Days 77-99 == 0`) (+`a_w2drop` SD)
+
+    When `active_cm_cols` is supplied (training-active `CMATC_*` columns from fit-only
+    `CMATCCoxBlock.cols_`), both `max_cmatc` and `cm_ratio` operate strictly on those
+    columns without touching `CMCOUNT`, guaranteeing 100% immunity to hidden trial-only
+    `CMATC_*` alias columns.
     """
     n = len(base_df)
     if n < min_rows:
@@ -223,17 +242,34 @@ def compute_clinical_nonet_flags(
     ids_str = base_df[PATIENT_ID].astype(str)
     ids_idx = base_df[PATIENT_ID]
 
-    # 1 & 2. Intra-class CMATC escalation & intensity ratio
-    cm_cols = [c for c in base_df.columns if c.startswith("CMATC_")]
-    if cm_cols:
-        cm_mat = base_df[cm_cols].fillna(0.0).clip(lower=0.0).to_numpy(float)
-        sig_max_cm = (cm_mat.max(axis=1) >= 3.0).astype(float)
-        n_dist = (cm_mat > 0.0).sum(axis=1)
-        cm_cnt = _numeric_column(base_df, "CMCOUNT").fillna(0.0).to_numpy(float) if "CMCOUNT" in base_df.columns else cm_mat.sum(axis=1)
-        sig_cm_ratio = ((cm_cnt / np.maximum(n_dist, 1.0)) >= 1.5).astype(float)
+    # 1 & 2. Intra-class CMATC escalation & intensity ratio (alias-safe when active_cm_cols is set)
+    if active_cm_cols is not None:
+        cm_cols = list(active_cm_cols)
+        if cm_cols:
+            cm_mat = (
+                base_df.reindex(columns=cm_cols, fill_value=0.0)
+                .fillna(0.0)
+                .clip(lower=0.0)
+                .to_numpy(float)
+            )
+            sig_max_cm = (cm_mat.max(axis=1) >= 3.0).astype(float)
+            n_dist = (cm_mat > 0.0).sum(axis=1)
+            cm_cnt = cm_mat.sum(axis=1)
+            sig_cm_ratio = ((cm_cnt / np.maximum(n_dist, 1.0)) >= 1.5).astype(float)
+        else:
+            sig_max_cm = np.zeros(n, dtype=float)
+            sig_cm_ratio = np.zeros(n, dtype=float)
     else:
-        sig_max_cm = np.zeros(n, dtype=float)
-        sig_cm_ratio = np.zeros(n, dtype=float)
+        cm_cols = [c for c in base_df.columns if c.startswith("CMATC_")]
+        if cm_cols:
+            cm_mat = base_df[cm_cols].fillna(0.0).clip(lower=0.0).to_numpy(float)
+            sig_max_cm = (cm_mat.max(axis=1) >= 3.0).astype(float)
+            n_dist = (cm_mat > 0.0).sum(axis=1)
+            cm_cnt = _numeric_column(base_df, "CMCOUNT").fillna(0.0).to_numpy(float) if "CMCOUNT" in base_df.columns else cm_mat.sum(axis=1)
+            sig_cm_ratio = ((cm_cnt / np.maximum(n_dist, 1.0)) >= 1.5).astype(float)
+        else:
+            sig_max_cm = np.zeros(n, dtype=float)
+            sig_cm_ratio = np.zeros(n, dtype=float)
 
     # 3. QS2 SCORE4 symptom spike >= 10 pts
     qs2 = tabs.get("QS2")
@@ -289,6 +325,88 @@ def compute_clinical_nonet_flags(
     )
 
 
+def compute_published_ribociclib_prior(
+    base_df: pd.DataFrame,
+    tabs: Mapping[str, pd.DataFrame],
+) -> np.ndarray:
+    """Zero-training oncology prior using 8 published ribociclib/CDK4/6i log hazard ratios.
+
+    Never sees competition labels (`train.csv`), eliminating observational registry
+    overfitting on rare-in-registry clinical trial prognostic factors such as
+    `pretreated_advanced` (`PTMEDSET == 3`, 31% in RIBECCA trial vs 2.4% in registry)
+    and goserelin premenopausal therapy (`THERAPY5 == 1`, all-zero in registry).
+    Enforces strict `Day <= 99` landmark censoring across all longitudinal lookups.
+    """
+    n = len(base_df)
+    if n == 0:
+        return np.zeros(0, dtype=float)
+
+    ids_str = pd.Index(base_df[PATIENT_ID].astype(str))
+    b = base_df.copy()
+    b.index = ids_str
+
+    def _col(name: str) -> pd.Series:
+        if name not in b.columns:
+            return pd.Series(np.nan, index=ids_str, dtype=float)
+        return pd.to_numeric(b[name], errors="coerce")
+
+    def _near_day0(
+        df: pd.DataFrame | None,
+        day_col: str,
+        val_col: str,
+        dropna: bool = True,
+    ) -> pd.Series:
+        if df is None or len(df) == 0 or day_col not in df.columns or val_col not in df.columns:
+            return pd.Series(np.nan, index=ids_str, dtype=float)
+        d = pd.DataFrame({
+            PATIENT_ID: df[PATIENT_ID].astype(str),
+            "_d": _numeric_column(df, day_col),
+            "_v": _numeric_column(df, val_col),
+        })
+        if dropna:
+            d = d.dropna(subset=["_v"])
+        d = d[d["_d"].notna() & (d["_d"] <= 99)]
+        if len(d) == 0:
+            return pd.Series(np.nan, index=ids_str, dtype=float)
+        d = d.assign(_k=d["_d"].abs()).sort_values([PATIENT_ID, "_k"], kind="stable").drop_duplicates(PATIENT_ID)
+        return d.set_index(PATIENT_ID)["_v"].reindex(ids_str)
+
+    med = tabs.get("PriorMED")
+    last_end = pd.Series(np.nan, index=ids_str, dtype=float)
+    other_ids: set[str] = set()
+    if med is not None and len(med) > 0 and "PTMEDSET" in med.columns:
+        med_id = med[PATIENT_ID].astype(str)
+        pt_set = _numeric_column(med, "PTMEDSET")
+        other_ids = set(med_id.loc[pt_set == 3])
+        if "PTMEDENDDAY" in med.columns:
+            pt_end = _numeric_column(med, "PTMEDENDDAY")
+            adj_mask = pt_set.isin([1, 2]) & pt_end.notna() & (pt_end <= 99)
+            if bool(adj_mask.any()):
+                adj_df = pd.DataFrame({PATIENT_ID: med_id.loc[adj_mask], "PTMEDENDDAY": pt_end.loc[adj_mask]})
+                last_end = adj_df.groupby(PATIENT_ID)["PTMEDENDDAY"].max().reindex(ids_str)
+
+    vs = tabs.get("VS")
+    wt = _near_day0(vs, "VSTESTDAY", "WEIGHT", dropna=True)
+    ht = _near_day0(vs, "VSTESTDAY", "HEIGHT", dropna=True)
+    bmi_delta = (wt / (ht.where(ht > 0.0) / 100.0) ** 2 - 25.0).clip(-10.0, 10.0).fillna(0.0)
+
+    recurrent = _col("STAGEINIT").fillna(8.0) < 8.0
+    ecog_near0 = _near_day0(tabs.get("ECOG"), "ECOGDAY", "ECOG", dropna=False)
+
+    w = PUBLISHED_RIBOCICLIB_LOG_HR
+    score = (
+        w["tfi_le_12m"] * (recurrent & last_end.between(-365, 0)).astype(float)
+        + w["grade_3_4"] * _col("HISTGRAD").isin([3, 4]).astype(float)
+        + w["age_over_65"] * _col("AGEGROUP").map({1: 0.0, 2: 0.0, 3: 0.5, 4: 1.0, 5: 1.0}).fillna(0.5)
+        + w["pretreated_advanced"] * ids_str.isin(other_ids).astype(float)
+        + w["dfi_ge_5y"] * (recurrent & (_col("STAGEINITDAY") <= -1826)).astype(float)
+        + w["ecog_ge_1"] * (ecog_near0 >= 1.0).astype(float)
+        + w["premenopausal"] * ((_col("MENOSTAT") == 1) | (_col("THERAPY5") == 1)).astype(float)
+        + w["bmi_minus_25"] * bmi_delta
+    ).to_numpy(dtype=float)
+    return np.nan_to_num(score, nan=0.0, posinf=0.0, neginf=0.0)
+
+
 def apply_clinical_nonet(
     base_pred: np.ndarray,
     base_df: pd.DataFrame,
@@ -300,6 +418,7 @@ def apply_clinical_nonet(
     a_old: float = 0.60,
     w_cm: float = 0.10,
     use_synth_e: bool = True,
+    active_cm_cols: Sequence[str] | None = None,
     min_rows: int = 10,
 ) -> np.ndarray:
     """Apply the full Clean Clinical Nonet (Quartet B + 5 zero-param `SYNTH_E_binary` flags)."""
@@ -307,7 +426,13 @@ def apply_clinical_nonet(
     drop_sig = compute_protocol_dropoff(base_df, tabs, late_sig, min_rows=min_rows)
     old_sig = compute_old_therapy(base_df, tabs, max_prev=0.15, min_rows=min_rows)
     synth_e = (
-        compute_clinical_nonet_flags(base_df, tabs, a_w2drop=a_w2drop, min_rows=min_rows)
+        compute_clinical_nonet_flags(
+            base_df,
+            tabs,
+            a_w2drop=a_w2drop,
+            active_cm_cols=active_cm_cols,
+            min_rows=min_rows,
+        )
         if use_synth_e
         else np.zeros(len(base_df), dtype=float)
     )
